@@ -49,6 +49,24 @@ object AdultScoring {
         return if (score < NUDITY_FLOOR) 0f else score
     }
 
+    /**
+     * The strongest single signal of one look: the strongest explicit class, or the strongest nudity
+     * class at [NUDITY_WEIGHT], whichever is higher. Only this can block on one look
+     * ([AdultEvidence.INSTANT_BLOCK]); two weaker classes added together cannot (owner, 2026-11-05:
+     * a JerryRigEverything reel scored breast 0.80 and genitals 0.59 on one frame, combined 0.85).
+     */
+    fun singleClassScore(classScores: FloatArray): Float {
+        var explicit = 0f
+        var nudity = 0f
+        for ((i, label) in NudeNetLabels.ALL.withIndex()) {
+            when (label) {
+                in NudeNetLabels.EXPLICIT -> explicit = maxOf(explicit, classScores[i])
+                in NudeNetLabels.NUDITY -> nudity = maxOf(nudity, classScores[i])
+            }
+        }
+        return maxOf(explicit, NUDITY_WEIGHT * nudity)
+    }
+
     /** The strongest explicit class (genitals, anus) of one region or look. */
     fun explicitScore(classScores: FloatArray): Float {
         var explicit = 0f
@@ -73,7 +91,8 @@ object AdultScoring {
 /**
  * Decides when looks add up to "block", per app.
  *
- * - One look at or above [INSTANT_BLOCK] blocks at once.
+ * - One look blocks at once when one class alone, weighted, is at or above [INSTANT_BLOCK]
+ *   ([AdultScoring.singleClassScore]); two weaker classes added up to it do not.
  * - Otherwise two counted looks in a row (a counted look is one above the floor) must bring the
  *   evidence to [BLOCK_AT]. Evidence halves at every look. A clean look breaks the run, so one odd
  *   frame between ordinary ones never blocks.
@@ -100,8 +119,11 @@ class AdultEvidence {
     /** The last look in [app] counted: its next look counts from [AdultScoring.FOLLOW_UP_FLOOR]. */
     fun followingUp(app: String): Boolean = app == this.app && lastLookCounted
 
-    /** @return true when this look makes it a block. Evidence then starts again from zero. */
-    fun add(app: String, frameScore: Float): Boolean {
+    /**
+     * @param singleClass [AdultScoring.singleClassScore] of the look; only it can block on one look.
+     * @return true when this look makes it a block. Evidence then starts again from zero.
+     */
+    fun add(app: String, frameScore: Float, singleClass: Float = frameScore): Boolean {
         if (app != this.app) {
             reset()
             this.app = app
@@ -109,7 +131,7 @@ class AdultEvidence {
         val counted = frameScore > 0f
         level = level * DECAY + frameScore
         if (level < NEGLIGIBLE) level = 0f
-        val block = frameScore >= INSTANT_BLOCK || (counted && previousCounted && level >= BLOCK_AT)
+        val block = (counted && singleClass >= INSTANT_BLOCK) || (counted && previousCounted && level >= BLOCK_AT)
         if (block) {
             reset()
             this.app = app
@@ -175,7 +197,13 @@ class MovingExplicit {
     }
 
     companion object {
-        const val FLOOR = 0.5f
+        /**
+         * 0.6 since 2026-11-05 (was 0.5): JerryRigEverything teardown reels in Facebook (hands and
+         * phone parts in close up) scored genitals 0.50 to 0.78 on changing frames and blocked. The
+         * Telegram video this rule was made for scored 0.5 to 0.74; its readings under 0.6 no longer
+         * count, a trade the owner chose (false blocks matter more, 2026-10-31).
+         */
+        const val FLOOR = 0.6f
         const val WINDOW = 8
         const val NEEDED = 3
     }

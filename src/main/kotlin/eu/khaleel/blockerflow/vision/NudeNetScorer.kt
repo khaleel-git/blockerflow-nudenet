@@ -43,7 +43,7 @@ class NudeNetScorer(context: Context) : AutoCloseable {
     private var output = FloatArray(0)
 
     init {
-        val model = context.assets.open(MODEL_ASSET).use { it.readBytes() }
+        val model = ModelSource.load(context) ?: throw ModelNotReadyException()
         val options = OrtSession.SessionOptions().apply {
             // Four runtime threads that sleep instead of spinning while they wait. Device-measured on
             // the Xiaomi 23117RA68G (2026-11-01, behind the Gallery): one runtime thread took ~0.43 s
@@ -104,7 +104,15 @@ class NudeNetScorer(context: Context) : AutoCloseable {
                 val buffer = out.floatBuffer
                 if (output.size != buffer.remaining()) output = FloatArray(buffer.remaining())
                 buffer.get(output)
-                return OutputDecoder.maxPerClass(output, out.info.shape, NudeNetLabels.ALL.size)
+                val shape = out.info.shape
+                val scores = OutputDecoder.maxPerClass(output, shape, NudeNetLabels.ALL.size)
+                // An exposed-body hit on flat interface (an icon tile) does not count (PhotoLikeness.boxLooksLikePhoto).
+                for ((i, label) in NudeNetLabels.ALL.withIndex()) {
+                    if (scores[i] < BOX_CHECK_FROM || (label !in NudeNetLabels.EXPLICIT && label !in NudeNetLabels.NUDITY)) continue
+                    val box = OutputDecoder.bestBox(output, shape, NudeNetLabels.ALL.size, i)
+                    if (!PhotoLikeness.boxLooksLikePhoto(prepared, SIZE, box[0], box[1], box[2], box[3])) scores[i] = 0f
+                }
+                return scores
             }
         }
     }
@@ -117,6 +125,8 @@ class NudeNetScorer(context: Context) : AutoCloseable {
     companion object {
         const val MODEL_ASSET = "vision/nudenet_320n.onnx"
         const val SIZE = 320
+        /** Below this an exposed-body score cannot block anyway; its box is not looked at. */
+        private const val BOX_CHECK_FROM = 0.5f
         private const val INV_255 = 1f / 255f
         // Four of the phone's eight cores. Two were not enough in the background, where Android
         // gives the app the slower cores at reduced speed (prototype, Redmi Note 13 Pro).

@@ -66,19 +66,25 @@ class VisionClient(private val context: Context, private val handler: Handler) {
 
     val isBound: Boolean get() = bound
 
+    /**
+     * Connection callbacks on this client's thread too (by default they come on the main thread,
+     * where they raced the watcher's own state). One executor for the client's whole life: Android
+     * checks that a connection comes back with the executor it was first registered with.
+     */
+    private val callbacks = java.util.concurrent.Executor { handler.post(it) }
+
     fun bind() {
         if (bound) return
         bound = try {
-            // Connection callbacks on this client's thread too (by default they come on the main
-            // thread, where they raced the watcher's own state).
-            context.bindService(
-                Intent(context, VisionService::class.java),
-                Context.BIND_AUTO_CREATE,
-                { handler.post(it) },
-                connection
-            )
+            context.bindService(Intent(context, VisionService::class.java), Context.BIND_AUTO_CREATE, callbacks, connection)
         } catch (e: SecurityException) {
             false
+        }
+        // A refused bind (MIUI would not start :vision) still leaves the connection registered,
+        // and Android says to unbind it. Kept, the next bind crashed the app in
+        // LoadedApk$ServiceDispatcher.validate (Play, 1.0.27, Redmi phones, 2026-11-09).
+        if (!bound) {
+            try { context.unbindService(connection) } catch (_: IllegalArgumentException) {}
         }
     }
 

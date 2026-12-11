@@ -76,15 +76,34 @@ class VisionService : Service() {
         android.os.Process.killProcess(android.os.Process.myPid())
     }
 
+    /** The guard refused the model in this process: not asked again on every look. */
+    private var loadRefused = false
+
     private fun loadModel(): NudeNetScorer? {
         scorer?.let { return it }
+        if (loadRefused) return null
+        val version = runCatching {
+            androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(packageManager.getPackageInfo(packageName, 0))
+        }.getOrDefault(0L)
+        val record = ModelLoadGuard.read(this)
+        if (!ModelLoadGuard.mayTry(record, version, System.currentTimeMillis())) {
+            Log.w(TAG, "Image model not loaded: loading it crashed twice on this phone, tried again in a day")
+            loadRefused = true
+            return null
+        }
         val started = SystemClock.elapsedRealtime()
         return try {
+            ModelLoadGuard.write(this, ModelLoadGuard.starting(record, version, System.currentTimeMillis()))
             NudeNetScorer(this).also {
+                ModelLoadGuard.write(this, ModelLoadGuard.finished(version))
                 scorer = it
                 Log.i(TAG, "Image model ready on ${it.backend} in ${SystemClock.elapsedRealtime() - started} ms")
             }
+        } catch (e: ModelNotReadyException) {
+            ModelLoadGuard.write(this, ModelLoadGuard.finished(version)) // no load happened
+            null // Play is still delivering the vision_model pack (ModelSource logs it once).
         } catch (e: Throwable) {
+            ModelLoadGuard.write(this, ModelLoadGuard.finished(version)) // a caught failure is not a crash
             Log.e(TAG, "Image model could not be loaded (${e.javaClass.simpleName})")
             null
         }

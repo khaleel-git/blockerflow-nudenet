@@ -9,7 +9,7 @@ Everything runs on the phone. No picture, screenshot or score ever leaves the de
 
 ## What is here
 
-`src/main/kotlin/eu/khaleel/blockerflow/vision/`, as it ships in the app:
+`src/main/kotlin/eu/khaleel/blockerflow/vision/`, as it ships in the app. Each commit here is the code of one released version (its message names it):
 
 | File | Does |
 |---|---|
@@ -19,6 +19,8 @@ Everything runs on the phone. No picture, screenshot or score ever leaves the de
 | `FrameRegions.kt`, `RegionLooker.kt`, `RegionFingerprint.kt`, `PhotoLikeness.kt` | which parts of the screen are worth checking, and skipping parts already seen |
 | `NudeNetScorer.kt`, `OutputDecoder.kt`, `NudeNetLabels.kt` | runs the model with ONNX Runtime and reads its answer |
 | `AdultEvidence.kt` | turns the scores into one decision (block or not) |
+| `TrustedApps.kt` | useful apps (e-readers, banking, Quran and Bible apps) that are never looked at; the list itself is a separate data file |
+| `ModelSource.kt`, `ModelLoadGuard.kt` | where the model file comes from (a Google Play asset pack) and stopping a model that keeps crashing |
 
 `src/test/` holds the unit tests. The files use two small things from the rest of the app
 (`BuildConfig` and `DiagnosticLog`, a local debug log); the rest of the app is not part of this

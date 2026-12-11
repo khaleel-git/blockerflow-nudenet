@@ -28,13 +28,16 @@ class ScreenWatcher(
     private val gate: () -> LookGate,
     private val foregroundApp: () -> String?,
     private val covers: (String) -> Boolean,
-    private val isSiteNameBrowser: (String) -> Boolean,
-    private val onExplicit: (app: String, label: String, score: Float) -> Unit,
+    /** Browsers whose private tabs are blocked ([eu.khaleel.blockerflow.detector.BrowserClassifier.checksPrivateTabs]). */
+    private val checksPrivateTabs: (String) -> Boolean,
+    private val onExplicit: (app: String, label: String, score: Float, single: Float) -> Unit,
     private val onWithheld: (app: String) -> Unit,
     /** When the user last scrolled anything (elapsed realtime), 0 if never. */
     private val lastScrollAt: () -> Long = { 0L },
     /** Whether the app is looked at full speed ([LookPolicy.fullSpeed]); other apps half as often. */
-    private val fullSpeed: (String) -> Boolean = { true }
+    private val fullSpeed: (String) -> Boolean = { true },
+    /** Whether still pictures need one very sure look: galleries, players, private chats ([LookPolicy.strictStills]). */
+    private val isGallery: (String) -> Boolean = { false }
 ) {
     private var worker: HandlerThread? = null
     private var handler: Handler? = null
@@ -98,18 +101,36 @@ class ScreenWatcher(
         core.lookStarted(now)
         val scrolled = lastScrollAt() > previousLookAt
         previousLookAt = now
-        try {
-            service.takeScreenshot(Display.DEFAULT_DISPLAY, { h.post(it) }, object : AccessibilityService.TakeScreenshotCallback {
-                override fun onSuccess(screenshot: AccessibilityService.ScreenshotResult) {
-                    c.score(screenshot.hardwareBuffer) { reply -> onReply(app, reply, h, scrolled) }
-                }
+        val callback = object : AccessibilityService.TakeScreenshotCallback {
+            override fun onSuccess(screenshot: AccessibilityService.ScreenshotResult) {
+                c.score(screenshot.hardwareBuffer) { reply -> onReply(app, reply, h, scrolled) }
+            }
 
-                override fun onFailure(errorCode: Int) {
-                    // Most often "asked too soon" (Android limits how often); the next tick tries again.
-                    DiagnosticLog.d(TAG) { "screenshot refused, code $errorCode" }
+            override fun onFailure(errorCode: Int) {
+                // Most often "asked too soon" (Android limits how often); the next tick tries again.
+                DiagnosticLog.d(TAG) { "screenshot refused, code $errorCode" }
+                core.lookFailed()
+            }
+        }
+        try {
+            val floating = floatingPackages()
+            val shot = LookPolicy.shotFor(floating, Build.VERSION.SDK_INT)
+            if (shot != lastShot) {
+                lastShot = shot
+                DiagnosticLog.i(TAG) { "screenshot kind $shot, floating windows $floating ($app)" }
+            }
+            when (shot) {
+                LookPolicy.Shot.WHOLE_SCREEN -> service.takeScreenshot(Display.DEFAULT_DISPLAY, { h.post(it) }, callback)
+                LookPolicy.Shot.ACTIVE_WINDOW -> {
+                    val windowId = service.rootInActiveWindow?.windowId
+                    if (windowId == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) core.lookFailed()
+                    else service.takeScreenshotOfWindow(windowId, { h.post(it) }, callback)
+                }
+                LookPolicy.Shot.NONE -> {
+                    DiagnosticLog.i(TAG) { "floating call on screen, no look ($app)" }
                     core.lookFailed()
                 }
-            })
+            }
         } catch (e: RuntimeException) {
             Log.w(TAG, "Screenshot request failed (${e.javaClass.simpleName})")
             core.lookFailed()
@@ -117,10 +138,20 @@ class ScreenWatcher(
     }
 
     private var previousLookAt = 0L
+    private var lastShot: LookPolicy.Shot? = null
+
+    /** Packages of the picture-in-picture windows on screen, e.g. a call shrunk to a small window. */
+    private fun floatingPackages(): List<String> = try {
+        service.windows.filter { it.isInPictureInPictureMode }.map { w ->
+            w.root?.let { node -> node.packageName?.toString().also { node.recycle() } } ?: ""
+        }
+    } catch (e: RuntimeException) {
+        emptyList()
+    }
 
     private fun onReply(app: String, reply: VisionReply?, h: Handler, scrolled: Boolean) {
         val front = foregroundApp()
-        val outcome = core.onReply(app, reply, front, SystemClock.elapsedRealtime(), scrolled)
+        val outcome = core.onReply(app, reply, front, SystemClock.elapsedRealtime(), scrolled, gallery = isGallery(app))
         // Info level: HyperOS drops debug-level lines from worker threads. DiagnosticLog is debug builds only.
         DiagnosticLog.i(TAG) {
             if (reply == null) "no reply ($app)" else {
@@ -131,9 +162,9 @@ class ScreenWatcher(
             }
         }
         if (outcome is WatcherCore.Outcome.Block && !logOnly()) {
-            onExplicit(app, outcome.label, outcome.score)
+            onExplicit(app, outcome.label, outcome.score, outcome.single)
         }
-        if (reply != null && isSiteNameBrowser(app)) {
+        if (reply != null && checksPrivateTabs(app)) {
             if (WatcherCore.mightBeWithheld(reply)) checkWithheld(app, h) else core.withheldSeen(app, false, front)
         }
         // Next look paced from now, not from the tick that started this one. Not for a lost look

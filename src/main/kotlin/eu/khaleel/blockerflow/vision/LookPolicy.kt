@@ -8,7 +8,9 @@ data class LookGate(
     val consent: Boolean,
     /** Android 11 (API 30) is the first with screenshots for accessibility services. */
     val sdk: Int,
-    val screenOn: Boolean
+    val screenOn: Boolean,
+    /** The NudeNet model is on the phone (vision/ModelSource); until then `:vision` is not started. */
+    val modelReady: Boolean
 )
 
 /** When and where the image check looks. Pure, so every rule here is a unit test. */
@@ -39,6 +41,30 @@ object LookPolicy {
 
     /** A call screen inside a chat app: WhatsApp's VoipActivity, Messenger's WebrtcIncallActivity... */
     private val CALL_SCREEN = Regex("(?i)(voip|incall|videocall|voicecall|callactivity|callscreen)")
+
+    /** Apps whose floating (picture-in-picture) window is a call: the call apps and the chat apps that call. */
+    val CALLING_APPS: Set<String> = CALL_APPS + setOf(
+        "com.whatsapp", "com.whatsapp.w4b", "org.telegram.messenger", "org.telegram.messenger.web",
+        "org.thoughtcrime.securesms", "com.facebook.orca", "com.facebook.mlite", "com.viber.voip",
+        "jp.naver.line.android", "com.imo.android.imoim", "com.kakao.talk", "com.discord"
+    )
+
+    /** What one look screenshots. */
+    enum class Shot { WHOLE_SCREEN, ACTIVE_WINDOW, NONE }
+
+    /**
+     * A call shrunk to a floating window sits on top of whatever app is open, and a whole-screen
+     * screenshot took it in too (owner, 2026-11-11: WhatsApp video call). With a floating call, only
+     * the app's own window is screenshot (Android 14+); before Android 14 there is no single-window
+     * screenshot, so the look waits until the call is closed.
+     * @param floating the packages of the picture-in-picture windows on screen, "" where unknown.
+     */
+    fun shotFor(floating: List<String>, sdk: Int): Shot = when {
+        // "" is a floating window Android gives no app name for: taken as a call, to be safe.
+        floating.none { it in CALLING_APPS || it.isEmpty() } -> Shot.WHOLE_SCREEN
+        sdk >= 34 -> Shot.ACTIVE_WINDOW
+        else -> Shot.NONE
+    }
 
     fun isCallScreen(screenClass: String?): Boolean =
         screenClass?.substringAfterLast('.')?.let { CALL_SCREEN.containsMatchIn(it) } == true
@@ -82,7 +108,37 @@ object LookPolicy {
     fun fullSpeed(pkg: String, isBrowser: Boolean, opensMedia: Boolean): Boolean =
         isBrowser || opensMedia || pkg in FULL_SPEED_APPS || pkg in FILE_MANAGERS
 
-    fun gateOpen(g: LookGate): Boolean = g.adultOn && g.consent && g.sdk >= MIN_SDK && g.screenOn
+    /** The makers' own galleries, in case the video probe ([DeviceApps.mediaOpeners]) misses one. */
+    val GALLERIES: Set<String> = setOf(
+        "com.google.android.apps.photos", "com.miui.gallery", "com.sec.android.gallery3d",
+        "com.oneplus.gallery", "com.coloros.gallery3d", "com.oppo.gallery3d", "com.huawei.photos",
+        "com.hihonor.photos", "com.vivo.gallery", "com.motorola.gallery", "com.android.gallery3d",
+        "com.google.android.apps.photosgo"
+    )
+
+    /**
+     * A gallery or video player: the user's own photos, judged by the gallery rule in [WatcherCore].
+     * Browsers, chat and social apps that also open videos are not galleries.
+     */
+    fun isGallery(pkg: String, isBrowser: Boolean, opensMedia: Boolean): Boolean =
+        pkg in GALLERIES || (opensMedia && !isBrowser && pkg !in FULL_SPEED_APPS && pkg !in WatcherCore.OPEN_APPS)
+
+    /**
+     * Private chats: family, holiday and baby photos (owner, 2026-11-16, report "Explicit picture in
+     * WhatsApp", not explicit). Judged like galleries. Telegram and Discord are left out: porn
+     * channels and servers are common there.
+     */
+    val PRIVATE_CHATS: Set<String> = setOf(
+        "com.whatsapp", "com.whatsapp.w4b", "com.facebook.orca", "com.facebook.mlite",
+        "org.thoughtcrime.securesms", "com.viber.voip", "jp.naver.line.android", "com.kakao.talk",
+        "com.imo.android.imoim"
+    )
+
+    /** Still pictures block only on one very sure look here ([WatcherCore.onReply]'s gallery rule). */
+    fun strictStills(pkg: String, isBrowser: Boolean, opensMedia: Boolean): Boolean =
+        pkg in PRIVATE_CHATS || isGallery(pkg, isBrowser, opensMedia)
+
+    fun gateOpen(g: LookGate): Boolean = g.adultOn && g.consent && g.sdk >= MIN_SDK && g.screenOn && g.modelReady
 
     /**
      * @param skip launchers, system UI and keyboards: never something the user is looking at.
@@ -93,8 +149,34 @@ object LookPolicy {
      * video-call apps ([CALL_APPS]) and call screens inside chat apps ([isCallScreen]). Before, only
      * listed kinds (browsers, messengers, social, galleries) were, and a file manager was missed.
      */
-    fun covers(pkg: String, ownPackage: String, skip: Set<String>, screenClass: String? = null): Boolean =
-        pkg != ownPackage && pkg !in skip && pkg !in CALL_APPS && pkg !in SAFE_TOOLS && !isCallScreen(screenClass)
+    fun covers(pkg: String, ownPackage: String, skip: Set<String>, screenClass: String? = null, host: String? = null): Boolean =
+        !isNotLookedSite(host) && pkg != ownPackage && pkg !in skip && pkg !in CALL_APPS && pkg !in SAFE_TOOLS && pkg !in NOT_LOOKED_APPS && pkg !in TrustedApps.ALL && !isCallScreen(screenClass) &&
+            // A calling app whose screen is not known yet (the blocker started while it was open, e.g.
+            // mid-call; owner's Xiaomi 2026-11-11) waits until its next screen change names the screen.
+            !(pkg in CALLING_APPS && screenClass == null)
+
+    /**
+     * YouTube in a browser is never looked at either (owner, 2026-11-27, after "Just a normal youtube
+     * video" in Brave): [host] is the site the browser showed last, read from its address bar.
+     */
+    fun isNotLookedSite(host: String?): Boolean = host != null &&
+        NOT_LOOKED_SITES.any { host == it || host.endsWith(".$it") }
+
+    val NOT_LOOKED_SITES = setOf("youtube.com", "youtu.be", "youtubekids.com", "youtube-nocookie.com") +
+        // AI chat sites (owner, 2026-12-01, after "Explicit picture in ChatGPT", the user's own photo): they ban nudity.
+        // Grok and companion/character apps are left out on purpose: they allow adult content.
+        setOf("chatgpt.com", "chat.openai.com", "claude.ai", "gemini.google.com", "copilot.microsoft.com", "perplexity.ai",
+            "chat.deepseek.com", "chat.mistral.ai", "meta.ai")
+
+    /**
+     * YouTube and Facebook are never looked at (owner, 2026-11-16): both remove nudity themselves,
+     * and most wrong picture blocks reported came from there. Messenger is a chat app and is looked at.
+     */
+    val NOT_LOOKED_APPS: Set<String> = setOf(
+        "com.google.android.youtube", "com.google.android.apps.youtube.music", "com.google.android.apps.youtube.kids",
+        "com.facebook.katana", "com.facebook.lite"
+        // Owner, 2026-11-30 (TikTok, Reddit-style wrong blocks): every app that bans nudity is not looked at either.
+    ) + WatcherCore.MODERATED_APPS
 
     /**
      * Universal tools where porn is impossible (owner, 2026-11-01), by their standard package names

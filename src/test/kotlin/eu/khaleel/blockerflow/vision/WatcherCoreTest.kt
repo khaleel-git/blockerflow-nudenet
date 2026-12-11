@@ -23,7 +23,8 @@ class WatcherCoreTest {
      * video scored 0.5-0.74 and never reached the 0.75 bar, so it played on).
      */
     @Test fun aVideoHalfSeenOnThreeOfEightMovingLooksBlocks() {
-        val out = looks(WatcherCore(), "a", 0.55f, 0f, 0.63f, 0f, 0f, 0.51f)
+        // The upper part of that video's 0.5 to 0.74 range: readings under 0.6 no longer count (2026-11-05).
+        val out = looks(WatcherCore(), "a", 0.62f, 0f, 0.68f, 0f, 0f, 0.71f)
         assertTrue(out.dropLast(1).all { it == WatcherCore.Outcome.None })
         assertTrue(out.last() is WatcherCore.Outcome.Block)
     }
@@ -186,5 +187,37 @@ class WatcherCoreTest {
         assertEquals(WatcherCore.Outcome.None, c.onReply("a", reply(genitals = 0.8f), null, 300L))
         c.lookStarted(400L)
         assertTrue(c.onReply("a", reply(genitals = 0.8f), "a", 500L) is WatcherCore.Outcome.Block)
+    }
+
+    /** Owner's Xiaomi, 2026-12-01: a nude at 0.81 held in the gallery was never blocked. */
+    @Test fun aNudeHeldInAGalleryIsBlockedOnTheThirdLook() {
+        val c = WatcherCore()
+        val app = "com.miui.gallery"
+        assertEquals(WatcherCore.Outcome.None, c.onReply(app, reply(genitals = 0.81f), app, 0L, gallery = true))
+        assertEquals(WatcherCore.Outcome.None, c.onReply(app, reply(genitals = 0.81f), app, 2000L, gallery = true))
+        assertTrue(c.onReply(app, reply(genitals = 0.81f), app, 4000L, gallery = true) is WatcherCore.Outcome.Block)
+    }
+
+    @Test fun scrollingOrAWeakPictureDoesNotAddUpInAGallery() {
+        val c = WatcherCore()
+        val app = "com.miui.gallery"
+        assertEquals(WatcherCore.Outcome.None, c.onReply(app, reply(genitals = 0.81f), app, 0L, gallery = true))
+        assertEquals(WatcherCore.Outcome.None, c.onReply(app, reply(genitals = 0.81f), app, 2000L, scrolled = true, gallery = true))
+        assertEquals(WatcherCore.Outcome.None, c.onReply(app, reply(genitals = 0.81f), app, 4000L, gallery = true))
+        for (t in 0..9) assertEquals(WatcherCore.Outcome.None, c.onReply(app, reply(genitals = 0.55f), app, 10_000L + t * 2000L, gallery = true))
+    }
+
+    /** Xiaomi 2026-12-01: a WhatsApp photo at male genitals 0.64 on every look was never blocked. */
+    @Test fun aWeakerNudeHeldTwiceAsLongIsBlockedOnTheSixthLook() {
+        val c = WatcherCore()
+        val app = "com.whatsapp"
+        for (t in 0..4) assertEquals(WatcherCore.Outcome.None, c.onReply(app, reply(genitals = 0.64f), app, t * 2000L, gallery = true))
+        assertTrue(c.onReply(app, reply(genitals = 0.64f), app, 10_000L, gallery = true) is WatcherCore.Outcome.Block)
+    }
+
+    @Test fun aWeakerNudeScrolledPastIsNotBlocked() {
+        val c = WatcherCore()
+        val app = "com.whatsapp"
+        for (t in 0..9) assertEquals(WatcherCore.Outcome.None, c.onReply(app, reply(genitals = 0.64f), app, t * 2000L, scrolled = t == 3 || t == 8, gallery = true))
     }
 }

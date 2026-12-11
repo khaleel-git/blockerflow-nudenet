@@ -92,4 +92,28 @@ object PhotoLikeness {
 
     /** A tenth of a screen-wide square showing a photo is enough; text and flat UI stay far below. */
     const val SMOOTH_SHARE = 0.03f
+
+    /** Below this many model pixels a side a detection box is not judged: a thumbnail has few colours. */
+    const val BOX_MIN_SIDE = 64
+
+    /** Soft shading a large detection box needs when it has few colours (black-and-white photos). */
+    const val BOX_SMOOTH_SHARE = 0.35f
+
+    /**
+     * Whether the part of [argb] the model pointed at (a box in model pixels) shows a photo, not
+     * flat interface (report 2026-11-17: a beige icon tile with an orange ring read as a breast at
+     * 0.78; its box held 32 colours and 0.24 shading, real photos 0.43-0.80). Small boxes count.
+     */
+    fun boxLooksLikePhoto(argb: IntArray, side: Int, cx: Float, cy: Float, w: Float, h: Float): Boolean {
+        val left = (cx - w / 2).toInt().coerceIn(0, side)
+        val top = (cy - h / 2).toInt().coerceIn(0, side)
+        val right = (cx + w / 2).toInt().coerceIn(0, side)
+        val bottom = (cy + h / 2).toInt().coerceIn(0, argb.size / side)
+        val bw = right - left
+        val bh = bottom - top
+        if (bw < BOX_MIN_SIDE || bh < BOX_MIN_SIDE) return true
+        val box = IntArray(bw * bh)
+        for (y in 0 until bh) System.arraycopy(argb, (top + y) * side + left, box, y * bw, bw)
+        return coloursInUse(box) >= FLAT_BELOW || smoothShading(box, bw) >= BOX_SMOOTH_SHARE
+    }
 }
