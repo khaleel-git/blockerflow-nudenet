@@ -26,6 +26,17 @@ Everything runs on the phone. No picture, screenshot or score ever leaves the de
 (`BuildConfig` and `DiagnosticLog`, a local debug log); the rest of the app is not part of this
 repository.
 
+## Versions
+
+Each released version of Blockerflow for Android has a tag with the exact image check it shipped:
+
+| Tag | Version | On Google Play |
+|---|---|---|
+| `android-1.0.34-51` | 1.0.34 (51) | production |
+| `android-1.0.35-52` | 1.0.35 (52) | internal testing |
+| `android-1.0.36-53` | 1.0.36 (53) | internal testing; image check same as 1.0.35 |
+| `android-1.0.37-54` | 1.0.37 (54) | production (from 11 December 2026) |
+
 ## The model
 
 `nudenet_320n.onnx` from NudeNet release
