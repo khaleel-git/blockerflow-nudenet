@@ -36,9 +36,9 @@ class ModelFetchPolicyTest {
 
     /** Emulator, 2026-11-13: after Clear data the app asked Play before the notice was accepted. */
     @Test fun asksOnlyOnceTheImageCheckIsOnAndAgreedTo() {
-        assertTrue(ModelFetchPolicy.mayAsk(adultOn = true, consent = true))
-        assertFalse(ModelFetchPolicy.mayAsk(adultOn = true, consent = false))
-        assertFalse(ModelFetchPolicy.mayAsk(adultOn = false, consent = true))
+        assertTrue(ModelFetchPolicy.mayAsk(picturesOn = true, consent = true))
+        assertFalse(ModelFetchPolicy.mayAsk(picturesOn = true, consent = false))
+        assertFalse(ModelFetchPolicy.mayAsk(picturesOn = false, consent = true))
     }
 
     @Test fun theAsksFileIsReadSafely() {

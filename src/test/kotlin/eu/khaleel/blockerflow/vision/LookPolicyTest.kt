@@ -6,14 +6,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LookPolicyTest {
-    private val open = LookGate(adultOn = true, consent = true, sdk = 30, screenOn = true, modelReady = true)
+    private val open = LookGate(picturesOn = true, consent = true, sdk = 30, screenOn = true, modelReady = true)
     private val own = "eu.khaleel.blockerflow"
     private val skip = setOf("com.miui.home", "com.android.systemui", "com.google.android.inputmethod.latin")
 
     @Test fun gateOpenWhenEverythingAllows() = assertTrue(LookPolicy.gateOpen(open))
 
     @Test fun gateClosedTakesNoScreenshot() {
-        assertFalse(LookPolicy.gateOpen(open.copy(adultOn = false)))
+        assertFalse(LookPolicy.gateOpen(open.copy(picturesOn = false)))
         assertFalse(LookPolicy.gateOpen(open.copy(consent = false)))
         assertFalse(LookPolicy.gateOpen(open.copy(sdk = 29)))
         assertFalse(LookPolicy.gateOpen(open.copy(screenOn = false)))

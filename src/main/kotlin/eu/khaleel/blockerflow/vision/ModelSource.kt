@@ -104,8 +104,8 @@ object ModelFetchPolicy {
     fun intervalMs(timesAsked: Int): Long =
         if (timesAsked <= 1) RETRY_MS else minOf(MAX_RETRY_MS, RETRY_MS shl minOf(timesAsked - 1, 10))
 
-    /** Only once "Block adult content" is on and the notice was accepted is the model fetched at all. */
-    fun mayAsk(adultOn: Boolean, consent: Boolean): Boolean = adultOn && consent
+    /** Only once "Block explicit pictures" is on and the notice was accepted is the model fetched at all. */
+    fun mayAsk(picturesOn: Boolean, consent: Boolean): Boolean = picturesOn && consent
 
     /** "<last asked, wall ms> <times asked>" from the asks file; (null, 0) when missing or broken. */
     fun parse(text: String): Pair<Long?, Int> = text.trim().split(' ').let { p ->

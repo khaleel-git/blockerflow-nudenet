@@ -207,7 +207,7 @@ class WatcherCoreTest {
         for (t in 0..9) assertEquals(WatcherCore.Outcome.None, c.onReply(app, reply(genitals = 0.55f), app, 10_000L + t * 2000L, gallery = true))
     }
 
-    /** Xiaomi 2026-12-01: a WhatsApp photo at male genitals 0.64 on every look was never blocked. */
+    /** Xiaomi 2026-12-01: a WhatsApp photo held on screen at 0.64 on every look was never blocked (female or anus since 2026-12-09). */
     @Test fun aWeakerNudeHeldTwiceAsLongIsBlockedOnTheSixthLook() {
         val c = WatcherCore()
         val app = "com.whatsapp"
@@ -219,5 +219,23 @@ class WatcherCoreTest {
         val c = WatcherCore()
         val app = "com.whatsapp"
         for (t in 0..9) assertEquals(WatcherCore.Outcome.None, c.onReply(app, reply(genitals = 0.64f), app, t * 2000L, scrolled = t == 3 || t == 8, gallery = true))
+    }
+
+    private fun male(score: Float) = VisionReply(FloatArray(n).also { it[NudeNetLabels.ALL.indexOf("MALE_GENITALIA_EXPOSED")] = score }, 4, 4, 100L, false, 0f)
+
+    // Reports 3-7 Dec (kurorai2704, 3 reports): hand photos in Google Messages blocked, then Messages locked.
+    // Measured 2026-12-09: 4 of 69 Wikimedia hand photos, zoomed in, read as male genitals 0.61-0.77 and nothing else.
+    @Test fun aHandReadAsMaleGenitalsHeldOnScreenInAChatIsNotBlocked() {
+        val c = WatcherCore()
+        val app = "com.google.android.apps.messaging"
+        for (t in 0..19) assertEquals(WatcherCore.Outcome.None, c.onReply(app, male(0.77f), app, t * 2000L, gallery = true))
+    }
+
+    @Test fun maleGenitalsStillBlockAtTheHigherBarOnThreeLooks() {
+        val c = WatcherCore()
+        val app = "com.whatsapp"
+        assertEquals(WatcherCore.Outcome.None, c.onReply(app, male(0.78f), app, 0L, gallery = true))
+        assertEquals(WatcherCore.Outcome.None, c.onReply(app, male(0.78f), app, 2000L, gallery = true))
+        assertTrue(c.onReply(app, male(0.78f), app, 4000L, gallery = true) is WatcherCore.Outcome.Block)
     }
 }
