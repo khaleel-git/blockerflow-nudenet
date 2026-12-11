@@ -86,10 +86,14 @@ class WatcherCore(
             // minute in WhatsApp and the gallery, never blocked). Only exposed genitals or anus count,
             // never breasts or buttocks (swimwear and baby photos), and only unchanged on 3 looks.
             // Xiaomi 2026-12-01: a WhatsApp photo held for a minute scored male genitals 0.64 on every look
-            // and was never blocked: a lower bar, held twice as long.
+            // and was never blocked: a lower bar, held twice as long (that photo blocks no longer, see below).
+            // Reports 3-7 Dec (hand photos in Messages and Discord, then Messages locked): measured 2026-12-09,
+            // 4 of 69 hand photos zoomed in read as male genitals 0.61-0.77 and nothing else, so the lower bar
+            // counts female genitals and anus only (owner's pick); male genitals need the higher bar.
             val genitals = if (scrolled) 0f else genitalScore(reply.scores)
+            val lowGenitals = if (scrolled) 0f else genitalScore(reply.scores, LOW_BAR_CLASSES)
             steadyLooks = if (genitals >= STEADY_GENITALS) steadyLooks + 1 else 0
-            steadyLowLooks = if (genitals >= STEADY_GENITALS_LOW) steadyLowLooks + 1 else 0
+            steadyLowLooks = if (lowGenitals >= STEADY_GENITALS_LOW) steadyLowLooks + 1 else 0
             val steady = steadyLooks >= STEADY_LOOKS || steadyLowLooks >= STEADY_LOOKS_LOW
             if (!sure && !video && !steady) return Outcome.None
             steadyLooks = 0; steadyLowLooks = 0
@@ -166,7 +170,9 @@ class WatcherCore(
         const val STEADY_GENITALS_LOW = 0.6f
         const val STEADY_LOOKS_LOW = 6
         private val GENITAL_CLASSES = listOf("FEMALE_GENITALIA_EXPOSED", "MALE_GENITALIA_EXPOSED", "ANUS_EXPOSED").map { NudeNetLabels.ALL.indexOf(it) }
-        fun genitalScore(scores: FloatArray): Float = GENITAL_CLASSES.maxOf { scores.getOrElse(it) { 0f } }
+        /** The classes [STEADY_GENITALS_LOW] counts: never male genitals, which hands are read as (2026-12-09). */
+        private val LOW_BAR_CLASSES = listOf("FEMALE_GENITALIA_EXPOSED", "ANUS_EXPOSED").map { NudeNetLabels.ALL.indexOf(it) }
+        fun genitalScore(scores: FloatArray, classes: List<Int> = GENITAL_CLASSES): Float = classes.maxOf { scores.getOrElse(it) { 0f } }
 
         /** A look that has not come back by then is lost (the model process died); carry on. */
         const val STUCK_AFTER_MS = 6000L

@@ -181,7 +181,7 @@ class MovingExplicit {
             reset()
             this.app = app
         }
-        hits.addLast(freshExplicit >= FLOOR)
+        hits.addLast(freshExplicit >= floorFor(app))
         if (hits.size > WINDOW) hits.removeFirst()
         if (hits.count { it } >= NEEDED) {
             reset()
@@ -204,6 +204,17 @@ class MovingExplicit {
          * count, a trade the owner chose (false blocks matter more, 2026-10-31).
          */
         const val FLOOR = 0.6f
+
+        /**
+         * Telegram only, 0.5 (owner, 2026-12-11): its adult channel videos scored 0.60 to 0.77 and
+         * blocked only just over [FLOOR] (Xiaomi); some played on. Not for every app: the Facebook
+         * teardown reels behind [FLOOR] scored 0.50 to 0.78, the same band. No record of ordinary
+         * Telegram videos was there to replay, so wrong blocks in Telegram are the risk to watch.
+         */
+        const val TELEGRAM_FLOOR = 0.5f
+        val TELEGRAM_APPS = setOf("org.telegram.messenger", "org.telegram.messenger.web", "org.thunderdog.challegram")
+
+        fun floorFor(app: String): Float = if (app in TELEGRAM_APPS) TELEGRAM_FLOOR else FLOOR
         const val WINDOW = 8
         const val NEEDED = 3
     }

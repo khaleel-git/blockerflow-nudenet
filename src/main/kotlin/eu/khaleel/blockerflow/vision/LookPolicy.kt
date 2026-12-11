@@ -2,8 +2,8 @@ package eu.khaleel.blockerflow.vision
 
 /** Everything that must be true before the image check takes a single screenshot. */
 data class LookGate(
-    /** "Block adult content" is on; the image check is part of it, not a switch of its own. */
-    val adultOn: Boolean,
+    /** "Block explicit pictures" is on: its own switch since owner 2026-12-10, no longer part of "Block adult content". */
+    val picturesOn: Boolean,
     /** The user accepted the disclosure that covers looking at pictures on screen. */
     val consent: Boolean,
     /** Android 11 (API 30) is the first with screenshots for accessibility services. */
@@ -138,7 +138,7 @@ object LookPolicy {
     fun strictStills(pkg: String, isBrowser: Boolean, opensMedia: Boolean): Boolean =
         pkg in PRIVATE_CHATS || isGallery(pkg, isBrowser, opensMedia)
 
-    fun gateOpen(g: LookGate): Boolean = g.adultOn && g.consent && g.sdk >= MIN_SDK && g.screenOn && g.modelReady
+    fun gateOpen(g: LookGate): Boolean = g.picturesOn && g.consent && g.sdk >= MIN_SDK && g.screenOn && g.modelReady
 
     /**
      * @param skip launchers, system UI and keyboards: never something the user is looking at.
